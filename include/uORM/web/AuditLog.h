@@ -7,7 +7,7 @@
 // 典型条目：登录成功/失败、SQL 执行（含语句摘要）、连接与用户管理操作、
 // 每个被拒绝的请求（权限不足）等。
 
-#include <uJSON/ujson.h>
+#include <nlohmann/json.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -80,8 +80,8 @@ public:
         std::string line;
         while (std::getline(f, line)) {
             if (line.size() < 2) continue;
-            // 简易 JSONL 解析：借助 uJSON
-            auto j = uJSON::Value::parse(line);
+            // 简易 JSONL 解析：借助 nlohmann/json
+            auto j = nlohmann::json::parse(line);
             AuditEntry e;
             e.time = j.contains("time") ? j.at("time").get<std::string>() : "";
             e.user = j.contains("user") ? j.at("user").get<std::string>() : "";

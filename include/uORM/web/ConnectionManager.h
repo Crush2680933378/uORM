@@ -48,10 +48,10 @@ public:
         std::ifstream f(storePath_);
         if (!f.is_open()) return;
         try {
-            uJSON::Value j;
+            nlohmann::json j;
             f >> j;
             if (!j.is_object() || !j.contains("connections")) return;
-            for (const auto& item : j.at("connections").get_array()) {
+            for (const auto& item : j.at("connections").get_ref<const nlohmann::json::array_t&>()) {
                 ConnectionProfile p;
                 p.id = item.at("id").get<std::string>();
                 p.name = item.contains("name") ? item.at("name").get<std::string>() : "";
@@ -72,21 +72,21 @@ public:
 
     void save() {
         std::lock_guard<std::mutex> lock(mutex_);
-        uJSON::Value j = uJSON::Value::object();
-        auto arr = uJSON::Value::array();
+        nlohmann::json j = nlohmann::json::object();
+        auto arr = nlohmann::json::array();
         for (const auto& kv : profiles_) {
             const auto& p = kv.second;
-            auto o = uJSON::Value::object();
-            o["id"] = uJSON::Value(p.id);
-            o["name"] = uJSON::Value(p.name);
-            o["driver"] = uJSON::Value(p.driver);
-            o["host"] = uJSON::Value(p.host);
-            o["port"] = uJSON::Value(p.port);
-            o["username"] = uJSON::Value(p.username);
-            o["password"] = uJSON::Value(p.password);
-            o["database"] = uJSON::Value(p.database);
-            o["poolSize"] = uJSON::Value(p.poolSize);
-            o["useTLS"] = uJSON::Value(p.useTLS);
+            auto o = nlohmann::json::object();
+            o["id"] = nlohmann::json(p.id);
+            o["name"] = nlohmann::json(p.name);
+            o["driver"] = nlohmann::json(p.driver);
+            o["host"] = nlohmann::json(p.host);
+            o["port"] = nlohmann::json(p.port);
+            o["username"] = nlohmann::json(p.username);
+            o["password"] = nlohmann::json(p.password);
+            o["database"] = nlohmann::json(p.database);
+            o["poolSize"] = nlohmann::json(p.poolSize);
+            o["useTLS"] = nlohmann::json(p.useTLS);
             arr.push_back(o);
         }
         j["connections"] = arr;

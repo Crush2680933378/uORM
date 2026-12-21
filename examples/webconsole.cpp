@@ -36,6 +36,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <random>
 
 using namespace uORM;
@@ -69,25 +70,30 @@ std::shared_ptr<DataSource> requireSource(ConnectionManager& mgr, const HttpRequ
 bool parseSqlBody(const HttpRequest& req, std::string& sql, std::vector<SqlValue>& params,
                   std::string& err) {
     try {
-        auto body = uJSON::Value::parse(req.body);
+        auto body = nlohmann::json::parse(req.body);
         if (!body.contains("sql")) { err = "sql is required"; return false; }
         sql = body.at("sql").get<std::string>();
         if (body.contains("params") && body.at("params").is_array()) {
-            for (const auto& p : body.at("params").get_array()) {
-                switch (p.type()) {
-                    case uJSON::Type::Null: params.push_back(nullptr); break;
-                    case uJSON::Type::Boolean: params.push_back(p.get<bool>() ? 1LL : 0LL); break;
-                    case uJSON::Type::Number: {
-                        double d = p.get<double>();
-                        if (d == static_cast<double>(static_cast<long long>(d))) {
-                            params.push_back(static_cast<long long>(d));
-                        } else {
-                            params.push_back(d);
-                        }
-                        break;
+            for (const auto& p : body.at("params").get_ref<const nlohmann::json::array_t&>()) {
+                if (p.is_null()) {
+                    params.push_back(nullptr);
+                } else if (p.is_boolean()) {
+                    params.push_back(p.get<bool>() ? 1LL : 0LL);
+                } else if (p.is_number_unsigned()) {
+                    const auto value = p.get<unsigned long long>();
+                    if (value <= static_cast<unsigned long long>(std::numeric_limits<long long>::max())) {
+                        params.push_back(static_cast<long long>(value));
+                    } else {
+                        params.push_back(p.get<double>());
                     }
-                    case uJSON::Type::String: params.push_back(p.get<std::string>()); break;
-                    default: params.push_back(nullptr); break;
+                } else if (p.is_number_integer()) {
+                    params.push_back(p.get<long long>());
+                } else if (p.is_number_float()) {
+                    params.push_back(p.get<double>());
+                } else if (p.is_string()) {
+                    params.push_back(p.get<std::string>());
+                } else {
+                    params.push_back(nullptr);
                 }
             }
         }
@@ -161,7 +167,7 @@ int main(int argc, char** argv) {
     // ---------------- 认证 ----------------
     api.post("/api/login", [&](const HttpRequest& req) {
         try {
-            auto body = uJSON::Value::parse(req.body);
+            auto body = nlohmann::json::parse(req.body);
             std::string username = body.contains("username") ? body.at("username").get<std::string>() : "";
             std::string password = body.contains("password") ? body.at("password").get<std::string>() : "";
             if (!userStore.verify(username, password)) {
@@ -172,10 +178,10 @@ int main(int argc, char** argv) {
             std::string token = sessions.create(username, userStore.roleOf(username));
             audit.append({"", username, userStore.roleOf(username), "login",
                           username, "ok", "登录成功", req.remote});
-            uJSON::Value out = uJSON::Value::object();
-            out["token"] = uJSON::Value(token);
-            out["username"] = uJSON::Value(username);
-            out["role"] = uJSON::Value(userStore.roleOf(username));
+            nlohmann::json out = nlohmann::json::object();
+            out["token"] = nlohmann::json(token);
+            out["username"] = nlohmann::json(username);
+            out["role"] = nlohmann::json(userStore.roleOf(username));
             return HttpResponse::json(dump(out));
         } catch (const std::exception& e) {
             return HttpResponse::error(400, e.what());
@@ -188,9 +194,9 @@ int main(int argc, char** argv) {
     api.get("/api/me", [&](const HttpRequest& req) {
         auto sess = sessions.validate(req.header("X-Auth-Token"));
         if (sess.username.empty()) return HttpResponse::error(401, "unauthorized");
-        uJSON::Value out = uJSON::Value::object();
-        out["username"] = uJSON::Value(sess.username);
-        out["role"] = uJSON::Value(userStore.roleOf(sess.username));
+        nlohmann::json out = nlohmann::json::object();
+        out["username"] = nlohmann::json(sess.username);
+        out["role"] = nlohmann::json(userStore.roleOf(sess.username));
         return HttpResponse::json(dump(out));
     });
 
@@ -200,7 +206,7 @@ int main(int argc, char** argv) {
         if (sess.username.empty()) return HttpResponse::error(401, "unauthorized");
         std::string oldPw, newPw;
         try {
-            auto body = uJSON::Value::parse(req.body);
+            auto body = nlohmann::json::parse(req.body);
             oldPw = body.at("old").get<std::string>();
             newPw = body.at("new").get<std::string>();
         } catch (const std::exception& e) {
@@ -219,15 +225,15 @@ int main(int argc, char** argv) {
     api.get("/api/users", [&](const HttpRequest& req) {
         if (roleLevel(userStore.roleOf(sessions.validate(req.header("X-Auth-Token")).username)) < 3)
             return HttpResponse::error(403, "需要超级管理员权限");
-        uJSON::Value arr = uJSON::Value::array();
+        nlohmann::json arr = nlohmann::json::array();
         for (const auto& u : userStore.list()) {
-            auto o = uJSON::Value::object();
-            o["username"] = uJSON::Value(u.username);
-            o["role"] = uJSON::Value(u.role);
-            o["createdAt"] = uJSON::Value(u.createdAt);
+            auto o = nlohmann::json::object();
+            o["username"] = nlohmann::json(u.username);
+            o["role"] = nlohmann::json(u.role);
+            o["createdAt"] = nlohmann::json(u.createdAt);
             arr.push_back(o);
         }
-        uJSON::Value out = uJSON::Value::object();
+        nlohmann::json out = nlohmann::json::object();
         out["users"] = arr;
         return HttpResponse::json(dump(out));
     });
@@ -238,7 +244,7 @@ int main(int argc, char** argv) {
         if (sess.username.empty() || userStore.roleOf(sess.username) != "superadmin")
             return HttpResponse::error(403, "需要超级管理员权限");
         try {
-            auto body = uJSON::Value::parse(req.body);
+            auto body = nlohmann::json::parse(req.body);
             std::string username = body.at("username").get<std::string>();
             std::string password = body.at("password").get<std::string>();
             std::string role = body.contains("role") ? body.at("role").get<std::string>() : "user";
@@ -277,7 +283,7 @@ int main(int argc, char** argv) {
             return HttpResponse::error(403, "需要超级管理员权限");
         std::string name = req.params.at("name");
         try {
-            auto body = uJSON::Value::parse(req.body);
+            auto body = nlohmann::json::parse(req.body);
             std::string role = body.at("role").get<std::string>();
             if (!web::isValidRole(role)) return HttpResponse::error(400, "invalid role");
             if (!userStore.setRole(name, role)) return HttpResponse::error(404, "用户不存在");
@@ -295,7 +301,7 @@ int main(int argc, char** argv) {
             return HttpResponse::error(403, "需要超级管理员权限");
         std::string name = req.params.at("name");
         try {
-            auto body = uJSON::Value::parse(req.body);
+            auto body = nlohmann::json::parse(req.body);
             std::string pw = body.at("password").get<std::string>();
             if (pw.size() < 6) return HttpResponse::error(400, "密码至少 6 位");
             if (!userStore.setPassword(name, pw)) return HttpResponse::error(404, "用户不存在");
@@ -309,16 +315,16 @@ int main(int argc, char** argv) {
     // ---------------- 驱动 ----------------
     api.get("/api/drivers", [&](const HttpRequest&) {
         auto names = DriverRegistry::instance().driverNames();
-        uJSON::Value arr = uJSON::Value::array();
-        for (const auto& n : names) arr.push_back(uJSON::Value(n));
-        uJSON::Value out = uJSON::Value::object();
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& n : names) arr.push_back(nlohmann::json(n));
+        nlohmann::json out = nlohmann::json::object();
         out["drivers"] = arr;
         return HttpResponse::json(dump(out));
     });
 
     // ---------------- 连接配置 ----------------
     auto profileFromBody = [](const HttpRequest& req) -> ConnectionProfile {
-        auto body = uJSON::Value::parse(req.body);
+        auto body = nlohmann::json::parse(req.body);
         ConnectionProfile p;
         if (body.contains("name")) p.name = body.at("name").get<std::string>();
         if (body.contains("driver")) p.driver = body.at("driver").get<std::string>();
@@ -333,22 +339,22 @@ int main(int argc, char** argv) {
     };
 
     api.get("/api/connections", [&](const HttpRequest&) {
-        uJSON::Value arr = uJSON::Value::array();
+        nlohmann::json arr = nlohmann::json::array();
         for (const auto& p : mgr.list()) {
-            auto o = uJSON::Value::object();
-            o["id"] = uJSON::Value(p.id);
-            o["name"] = uJSON::Value(p.name);
-            o["driver"] = uJSON::Value(p.driver);
-            o["host"] = uJSON::Value(p.host);
-            o["port"] = uJSON::Value(p.port);
-            o["username"] = uJSON::Value(p.username);
-            o["database"] = uJSON::Value(p.database);
-            o["hasPassword"] = uJSON::Value(!p.password.empty()); // 不回显密码
-            o["poolSize"] = uJSON::Value(p.poolSize);
-            o["useTLS"] = uJSON::Value(p.useTLS);
+            auto o = nlohmann::json::object();
+            o["id"] = nlohmann::json(p.id);
+            o["name"] = nlohmann::json(p.name);
+            o["driver"] = nlohmann::json(p.driver);
+            o["host"] = nlohmann::json(p.host);
+            o["port"] = nlohmann::json(p.port);
+            o["username"] = nlohmann::json(p.username);
+            o["database"] = nlohmann::json(p.database);
+            o["hasPassword"] = nlohmann::json(!p.password.empty()); // 不回显密码
+            o["poolSize"] = nlohmann::json(p.poolSize);
+            o["useTLS"] = nlohmann::json(p.useTLS);
             arr.push_back(o);
         }
-        uJSON::Value out = uJSON::Value::object();
+        nlohmann::json out = nlohmann::json::object();
         out["connections"] = arr;
         return HttpResponse::json(dump(out));
     });
@@ -381,8 +387,8 @@ int main(int argc, char** argv) {
         try {
             auto conn = src->openNewConnection();
             bool ok = conn->ping();
-            uJSON::Value out = uJSON::Value::object();
-            out["ok"] = uJSON::Value(ok);
+            nlohmann::json out = nlohmann::json::object();
+            out["ok"] = nlohmann::json(ok);
             return HttpResponse::json(dump(out));
         } catch (const Exception& e) {
             return HttpResponse::error(502, e.what());
@@ -393,10 +399,10 @@ int main(int argc, char** argv) {
         auto src = requireSource(mgr, req);
         if (!src) return HttpResponse::error(404, "no such connection");
         auto st = src->stats();
-        uJSON::Value out = uJSON::Value::object();
-        out["idle"] = uJSON::Value(st.idle);
-        out["inUse"] = uJSON::Value(st.inUse);
-        out["totalCreated"] = uJSON::Value(st.totalCreated);
+        nlohmann::json out = nlohmann::json::object();
+        out["idle"] = nlohmann::json(st.idle);
+        out["inUse"] = nlohmann::json(st.inUse);
+        out["totalCreated"] = nlohmann::json(st.totalCreated);
         return HttpResponse::json(dump(out));
     });
 
@@ -438,11 +444,11 @@ int main(int argc, char** argv) {
                 return 0;
             });
             auto toArray = [](QueryResult& r) {
-                uJSON::Value arr = uJSON::Value::array();
+                nlohmann::json arr = nlohmann::json::array();
                 for (const auto& row : r.rows) arr.push_back(jsonValue(row[0]));
                 return arr;
             };
-            uJSON::Value out = uJSON::Value::object();
+            nlohmann::json out = nlohmann::json::object();
             out["tables"] = toArray(tables);
             out["views"] = toArray(views);
             return HttpResponse::json(dump(out));
@@ -491,8 +497,8 @@ int main(int argc, char** argv) {
                             "FROM pragma_table_info(" + dialect->quoteIdentifier(table) + ")");
                 }
             });
-            uJSON::Value out = uJSON::Value::object();
-            uJSON::Value jr = jsonResult(r);
+            nlohmann::json out = nlohmann::json::object();
+            nlohmann::json jr = jsonResult(r);
             out["columns"] = jr["rows"];
             return HttpResponse::json(dump(out));
         } catch (const Exception& e) {
@@ -538,11 +544,11 @@ int main(int argc, char** argv) {
                 if (!c.rows.empty()) total = valueToInt64(c.rows[0][0]);
             } catch (const Exception&) {}
 
-            uJSON::Value out = uJSON::Value::object();
+            nlohmann::json out = nlohmann::json::object();
             out["data"] = jsonResult(rows);
             out["total"] = jsonValue(total);
-            out["limit"] = uJSON::Value(limit);
-            out["offset"] = uJSON::Value(offset);
+            out["limit"] = nlohmann::json(limit);
+            out["offset"] = nlohmann::json(offset);
             return HttpResponse::json(dump(out));
         } catch (const Exception& e) {
             return HttpResponse::error(502, e.what());
@@ -558,7 +564,7 @@ int main(int argc, char** argv) {
         int maxRows = 500;
         if (!parseSqlBody(req, sql, params, err)) return HttpResponse::error(400, err);
         try {
-            auto body = uJSON::Value::parse(req.body);
+            auto body = nlohmann::json::parse(req.body);
             if (body.contains("maxRows")) maxRows = body.at("maxRows").get<int>();
         } catch (const std::exception&) {}
         if (maxRows < 1 || maxRows > 10000) maxRows = 500;
@@ -579,9 +585,9 @@ int main(int argc, char** argv) {
             QueryResult r = src->withConnection([&](IConnection& conn) {
                 return executeQuery(conn, sql, params);
             });
-            uJSON::Value out = uJSON::Value::object();
+            nlohmann::json out = nlohmann::json::object();
             out["result"] = jsonResult(r);
-            out["truncated"] = uJSON::Value(r.rowCount() >= static_cast<std::size_t>(maxRows));
+            out["truncated"] = nlohmann::json(r.rowCount() >= static_cast<std::size_t>(maxRows));
             return HttpResponse::json(dump(out));
         } catch (const Exception& e) {
             return HttpResponse::error(502, e.what());
@@ -600,7 +606,7 @@ int main(int argc, char** argv) {
             unsigned long long affected = src->withConnection([&](IConnection& conn) {
                 return executeUpdate(conn, sql, params);
             });
-            uJSON::Value out = uJSON::Value::object();
+            nlohmann::json out = nlohmann::json::object();
             out["affected"] = jsonValue(static_cast<long long>(affected));
             return HttpResponse::json(dump(out));
         } catch (const Exception& e) {
@@ -654,8 +660,8 @@ int main(int argc, char** argv) {
                     }
                 }
             });
-            uJSON::Value out = uJSON::Value::object();
-            out["ddl"] = uJSON::Value(ddl);
+            nlohmann::json out = nlohmann::json::object();
+            out["ddl"] = nlohmann::json(ddl);
             return HttpResponse::json(dump(out));
         } catch (const Exception& e) {
             return HttpResponse::error(502, e.what());
@@ -683,23 +689,23 @@ int main(int argc, char** argv) {
         q.offset = static_cast<std::size_t>(offset);
         auto entries = audit.query(q);
 
-        uJSON::Value arr = uJSON::Value::array();
+        nlohmann::json arr = nlohmann::json::array();
         for (const auto& e : entries) {
-            auto o = uJSON::Value::object();
-            o["time"] = uJSON::Value(e.time);
-            o["user"] = uJSON::Value(e.user);
-            o["role"] = uJSON::Value(e.role);
-            o["action"] = uJSON::Value(e.action);
-            o["target"] = uJSON::Value(e.target);
-            o["status"] = uJSON::Value(e.status);
-            o["detail"] = uJSON::Value(e.detail);
-            o["ip"] = uJSON::Value(e.ip);
+            auto o = nlohmann::json::object();
+            o["time"] = nlohmann::json(e.time);
+            o["user"] = nlohmann::json(e.user);
+            o["role"] = nlohmann::json(e.role);
+            o["action"] = nlohmann::json(e.action);
+            o["target"] = nlohmann::json(e.target);
+            o["status"] = nlohmann::json(e.status);
+            o["detail"] = nlohmann::json(e.detail);
+            o["ip"] = nlohmann::json(e.ip);
             arr.push_back(o);
         }
-        uJSON::Value out = uJSON::Value::object();
+        nlohmann::json out = nlohmann::json::object();
         out["logs"] = arr;
-        out["limit"] = uJSON::Value(limit);
-        out["offset"] = uJSON::Value(offset);
+        out["limit"] = nlohmann::json(limit);
+        out["offset"] = nlohmann::json(offset);
         return HttpResponse::json(dump(out));
     });
 

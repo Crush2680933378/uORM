@@ -2,12 +2,8 @@
 #include <string> 
 #include <vector>
 #include <fstream>
-#include <uJSON/ujson.h>
+#include <nlohmann/json.hpp>
 #include "uORM/orm/Error.h"
-
-// 刻意不使用全局别名 using json = uJSON::Value：
-// 全局作用域的类型别名会与宿主工程里的 nlohmann::json 等别名冲突（重定义），
-// 也会污染包含本头的每个翻译单元。本文件内部一律写全名 uJSON::Value。
 
 namespace uORM { 
 
@@ -88,7 +84,7 @@ public:
             throw ConfigurationError("Cannot open config file: " + path);
         }
         try { 
-            uJSON::Value j;
+            nlohmann::json j;
             f >> j; 
             f.close(); 
             
@@ -99,7 +95,7 @@ public:
             if (!j.at("DataBaseConfig").is_object()) {
                 throw ConfigurationError("'DataBaseConfig' must be an object");
             }
-            const uJSON::Value db = j.at("DataBaseConfig");
+            const nlohmann::json db = j.at("DataBaseConfig");
 
             // 读取驱动类型，默认为 mysql
             std::string drv = "mysql";
@@ -137,9 +133,9 @@ public:
             if (!databaseconfigdata_.isValid()) {
                 throw ConfigurationError("Invalid database configuration values");
             }
-        } catch (const uJSON::ParseError& e) {
+        } catch (const nlohmann::json::parse_error& e) {
             throw ConfigurationError(std::string("JSON Parse Error in ") + path + ": " + e.what());
-        } catch (const uJSON::TypeError& e) {
+        } catch (const nlohmann::json::type_error& e) {
             throw ConfigurationError(std::string("JSON Type Error in ") + path + ": " + e.what());
         } catch (const std::exception& e) {
             throw ConfigurationError(std::string("Error reading config: ") + e.what());
@@ -152,7 +148,7 @@ public:
             throw ConfigurationError("Cannot open config file: " + path);
         }
         try { 
-            uJSON::Value j;
+            nlohmann::json j;
             f >> j; 
             f.close(); 
             
@@ -163,7 +159,7 @@ public:
             if (!j.at("RedisConfig").is_object()) {
                 throw ConfigurationError("'RedisConfig' must be an object");
             }
-            const uJSON::Value r = j.at("RedisConfig");
+            const nlohmann::json r = j.at("RedisConfig");
             
             // 验证每个配置项的存在性和类型
             if (!r.contains("hostname") || !r.at("hostname").is_string()) throw ConfigurationError("Redis missing 'hostname'");
@@ -180,7 +176,7 @@ public:
             if (!redisconfigdata_.isValid()) {
                 throw ConfigurationError("Invalid Redis configuration values");
             }
-        } catch (const uJSON::Exception& e) {
+        } catch (const nlohmann::json::exception& e) {
             throw ConfigurationError(std::string("Redis Config Error: ") + e.what());
         } catch (const std::exception& e) {
             throw ConfigurationError(std::string("Error reading Redis config: ") + e.what());

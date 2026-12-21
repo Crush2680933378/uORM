@@ -2,9 +2,6 @@
 
 include(CMakeFindDependencyMacro)
 
-# Find JSON dependency
-find_dependency(nlohmann_json)
-
 # Based on how the library was built/configured, find the appropriate DB driver
 # The variables USE_POSTGRESQL will be substituted by configure_package_config_file
 set(USE_POSTGRESQL @USE_POSTGRESQL@)

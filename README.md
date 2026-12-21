@@ -27,7 +27,7 @@ uORM 是一个现代化的、轻量级的 C++17 ORM 与 **Web 数据库管理台
 
 - C++17（GCC 8+/Clang 7+/MSVC 2019+，MinGW-w64 实测 GCC 16）
 - CMake 3.16+ / Ninja
-- [uJSON](https://github.com/Crush2680933378/uJSON)（内置子模块）
+- [nlohmann/json](https://github.com/nlohmann/json) v3.12.0（内置单头文件，无需额外安装）
 - 数据库客户端库（按需，全部可选）：
   - MySQL/MariaDB: `libmariadb` 或 `libmysqlclient`
   - PostgreSQL: `libpq`
@@ -344,7 +344,7 @@ uORM/
 ├── webapp/           # React (Vite + AntD) 前端
 ├── examples/         # full_usage_example / http_demo / webconsole / c_demo / python_ctypes_demo
 ├── tests/            # doctest 单元测试 + 三库集成测试 + 纯 C ABI 测试
-└── thirdparty/uJSON  # JSON 库子模块
+└── thirdparty/nlohmann  # nlohmann/json 单头文件与许可证
 ```
 
 ## 🗺️ 路线图

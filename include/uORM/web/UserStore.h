@@ -7,7 +7,7 @@
 // - users.json 持久化用户列表
 
 #include "uORM/web/Sha256.h"
-#include <uJSON/ujson.h>
+#include <nlohmann/json.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -66,10 +66,10 @@ public:
         std::ifstream f(path_);
         if (!f.is_open()) return;
         try {
-            uJSON::Value j;
+            nlohmann::json j;
             f >> j;
             if (!j.is_object() || !j.contains("users")) return;
-            for (const auto& u : j.at("users").get_array()) {
+            for (const auto& u : j.at("users").get_ref<const nlohmann::json::array_t&>()) {
                 UserRecord r;
                 r.username = u.at("username").get<std::string>();
                 r.salt = u.contains("salt") ? u.at("salt").get<std::string>() : "";
@@ -85,15 +85,15 @@ public:
 
     void save() {
         std::lock_guard<std::mutex> lock(mutex_);
-        uJSON::Value j = uJSON::Value::object();
-        auto arr = uJSON::Value::array();
+        nlohmann::json j = nlohmann::json::object();
+        auto arr = nlohmann::json::array();
         for (const auto& kv : users_) {
-            auto o = uJSON::Value::object();
-            o["username"] = uJSON::Value(kv.second.username);
-            o["salt"] = uJSON::Value(kv.second.salt);
-            o["hash"] = uJSON::Value(kv.second.hash);
-            o["role"] = uJSON::Value(kv.second.role);
-            o["createdAt"] = uJSON::Value(kv.second.createdAt);
+            auto o = nlohmann::json::object();
+            o["username"] = nlohmann::json(kv.second.username);
+            o["salt"] = nlohmann::json(kv.second.salt);
+            o["hash"] = nlohmann::json(kv.second.hash);
+            o["role"] = nlohmann::json(kv.second.role);
+            o["createdAt"] = nlohmann::json(kv.second.createdAt);
             arr.push_back(o);
         }
         j["users"] = arr;

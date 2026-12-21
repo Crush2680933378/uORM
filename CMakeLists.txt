@@ -29,14 +29,9 @@ add_library(uORM::uorm ALIAS uorm)
 
 target_include_directories(uorm INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/thirdparty>
     $<INSTALL_INTERFACE:include>
 )
-
-# uJSON (custom JSON library)
-set(UJSON_BUILD_EXAMPLES OFF CACHE INTERNAL "Disable uJSON examples")
-set(UJSON_BUILD_SHARED OFF CACHE INTERNAL "Force uJSON static")
-add_subdirectory(thirdparty/uJSON)
-target_link_libraries(uorm INTERFACE uJSON::ujson)
 
 # ---------------- MySQL (libmariadb / libmysqlclient) ----------------
 if(UORM_ENABLE_MYSQL)
@@ -229,7 +224,7 @@ endif()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-install(TARGETS uorm ujson
+install(TARGETS uorm
   EXPORT uORMTargets
   RUNTIME DESTINATION bin
   LIBRARY DESTINATION lib
@@ -254,7 +249,8 @@ if(UORM_BUILD_UORMPP)
 endif()
 
 install(DIRECTORY include/ DESTINATION include)
-install(DIRECTORY thirdparty/uJSON/include/ DESTINATION include)
+install(FILES thirdparty/nlohmann/json.hpp DESTINATION include/nlohmann)
+install(FILES thirdparty/nlohmann/LICENSE.MIT DESTINATION share/licenses/uORM/nlohmann)
 
 # Config files
 write_basic_package_version_file(
